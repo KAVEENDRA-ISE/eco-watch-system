@@ -1,0 +1,1 @@
+export default function ComponentPlaceholder() { return <div className="glass-panel p-6 text-center text-slate-500">Component incoming...</div>; }
