@@ -168,5 +168,57 @@ app.post('/api/predict', (req, res) => {
         }
     });
 });
+// Phase 6: LIVE Satellite Sync Endpoint
+// Phase 6: LIVE Satellite Sync Endpoint (With Error Logging)
+app.get('/api/satellite', (req, res) => {
+    // 1. Force coordinates to be strings for the spawn process
+    const lat = (req.query.lat || 12.9306).toString();
+    const lon = (req.query.lon || 77.6710).toString();
+    
+    console.log(`[Satellite Sync] Initiating GEE fetch for coordinates: Lat ${lat}, Lon ${lon}`);
 
+    const pythonExecutable = path.join(__dirname, '..', 'env', 'Scripts', 'python.exe');
+    const scriptPath = path.join(__dirname, '..', 'ml-engine', 'gee_sync.py');
+    
+    const pythonProcess = spawn(pythonExecutable, [scriptPath, lat, lon]);
+    let dataString = '';
+
+    // Catch output
+    pythonProcess.stdout.on('data', (data) => {
+        dataString += data.toString();
+    });
+
+    // Catch Python errors
+    pythonProcess.stderr.on('data', (data) => {
+        console.error(`[GEE Stderr]: ${data.toString()}`);
+    });
+
+    // Catch Node spawn errors (e.g., Python path is wrong)
+    pythonProcess.on('error', (error) => {
+        console.error(`[Node Spawn Error]: Failed to start Python process.`, error);
+        if (!res.headersSent) res.status(500).json({ error: "Failed to start Python bridge." });
+    });
+
+    pythonProcess.on('close', (code) => {
+        console.log(`[Satellite Sync] Python process exited with code ${code}`);
+        
+        if (code !== 0) {
+            console.error(`[Satellite Sync] Python Script Crashed! Raw Output: ${dataString}`);
+            if (!res.headersSent) return res.status(500).json({ error: "Failed to fetch live satellite data." });
+        }
+        
+        try {
+            const result = JSON.parse(dataString.trim());
+            if (result.error) {
+                console.error(`[Satellite Sync] Python returned an error JSON:`, result.error);
+                if (!res.headersSent) return res.status(500).json({ error: result.error });
+            }
+            console.log(`[Satellite Sync] Data successfully parsed and sent to frontend.`);
+            res.json(result);
+        } catch (error) {
+            console.error(`[Satellite Sync] JSON Parsing Error. Raw Data received:`, dataString);
+            if (!res.headersSent) res.status(500).json({ error: "Server processing error during satellite sync." });
+        }
+    });
+});
 app.listen(PORT, () => console.log(`✅ API Gateway is running on port ${PORT}`));
