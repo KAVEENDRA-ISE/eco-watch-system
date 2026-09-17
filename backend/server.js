@@ -9,7 +9,8 @@ const mongoose = require('mongoose');
 require('dotenv').config();
 
 const Prediction = require('./models/Prediction');
-
+const citizenReportRoutes = require('./routes/citizenReports');
+const cloudinary = require('./config/cloudinary');
 // Constants
 const PORT = process.env.PORT || 5000;
 const HISTORY_LIMIT = 50;
@@ -18,6 +19,10 @@ const MODEL_VERSION = "1.0";
 const app = express();
 app.use(cors());
 app.use(express.json());
+app.use(
+    '/api/citizen-reports',
+    citizenReportRoutes
+);
 
 // Global Mongoose Configuration
 mongoose.set('bufferCommands', false);
@@ -26,6 +31,19 @@ mongoose.set('bufferCommands', false);
 mongoose.connect(process.env.MONGO_URI, { family: 4 })
     .then(() => console.log('✅ Connected to MongoDB Atlas successfully!'))
     .catch((err) => console.error('❌ MongoDB Connection Error:', err));
+    // Cloudinary connectivity check
+cloudinary.api.ping()
+    .then((result) => {
+        console.log(
+            `✅ Connected to Cloudinary successfully! Status: ${result.status}`
+        );
+    })
+    .catch((err) => {
+        console.error(
+            '❌ Cloudinary Connection Error:',
+            err.message
+        );
+    });
 
 // Health Check Endpoint
 app.get('/api/health', (req, res) => {
