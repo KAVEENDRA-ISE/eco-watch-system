@@ -27,8 +27,7 @@ router.post(
         try {
             if (!req.file) {
                 return res.status(400).json({
-                    error:
-                        'No photo was uploaded.',
+                    error: 'No photo was uploaded.',
                 });
             }
 
@@ -38,14 +37,11 @@ router.post(
             );
 
             return res.status(201).json({
-                message:
-                    'Photo uploaded successfully.',
-
+                message: 'Photo uploaded successfully.',
                 photo: {
                     url: result.secure_url,
                     publicId: result.public_id,
-                    originalName:
-                        req.file.originalname,
+                    originalName: req.file.originalname,
                     format: result.format,
                     width: result.width,
                     height: result.height,
@@ -59,8 +55,7 @@ router.post(
             );
 
             return res.status(500).json({
-                error:
-                    'Failed to upload citizen photo.',
+                error: 'Failed to upload citizen photo.',
             });
         }
     }
@@ -84,8 +79,7 @@ router.post(
 
             if (!imageUrl) {
                 return res.status(400).json({
-                    error:
-                        'imageUrl is required for AI analysis.',
+                    error: 'imageUrl is required for AI analysis.',
                 });
             }
 
@@ -106,8 +100,7 @@ router.post(
             );
 
             return res.json({
-                message:
-                    'Photo analyzed successfully.',
+                message: 'Photo analyzed successfully.',
                 analysis,
             });
         } catch (error) {
@@ -204,6 +197,7 @@ router.post(
                 photo,
                 location,
                 locationSource,
+                locationDetails,
                 observedAt,
                 observation,
                 aiAnalysis,
@@ -257,9 +251,7 @@ router.post(
             if (
                 typeof longitude !== 'number' ||
                 typeof latitude !== 'number' ||
-                !Number.isFinite(
-                    longitude
-                ) ||
+                !Number.isFinite(longitude) ||
                 !Number.isFinite(latitude) ||
                 longitude < -180 ||
                 longitude > 180 ||
@@ -273,6 +265,19 @@ router.post(
             }
 
             // ------------------------------------------
+            // LOCATION DETAILS
+            //
+            // Prefer the explicitly supplied
+            // locationDetails object. If it is absent,
+            // use the confirmed location stored inside
+            // review.locationName.
+            // ------------------------------------------
+            const resolvedLocationDetails =
+                locationDetails ||
+                review?.locationName ||
+                null;
+
+            // ------------------------------------------
             // CREATE REPORT
             // ------------------------------------------
             const report =
@@ -284,6 +289,9 @@ router.post(
                     locationSource:
                         locationSource ||
                         'manual',
+
+                    locationDetails:
+                        resolvedLocationDetails,
 
                     observedAt:
                         observedAt ||
