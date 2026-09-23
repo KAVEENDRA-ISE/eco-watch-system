@@ -17,6 +17,11 @@ import TrendCharts from './components/TrendCharts';
 import HistoryTable from './components/HistoryTable';
 
 export default function App() {
+
+    // =========================================================
+    // DASHBOARD STATE
+    // =========================================================
+
     const [stats, setStats] = useState({
         total_predictions: 0,
         safe: 0,
@@ -26,49 +31,70 @@ export default function App() {
     });
 
     const [history, setHistory] = useState([]);
-    const [latestPrediction, setLatestPrediction] = useState(null);
 
-    const [isServerOnline, setIsServerOnline] = useState(false);
+    const [latestPrediction, setLatestPrediction] =
+        useState(null);
 
-    // --------------------------------------------------
-    // LIVE IoT TELEMETRY
-    // --------------------------------------------------
-    const [telemetry, setTelemetry] = useState(null);
-    const [telemetryLoading, setTelemetryLoading] = useState(true);
-    const [telemetryError, setTelemetryError] = useState('');
-    const [currentTime, setCurrentTime] = useState(() => Date.now());
+    const [isServerOnline, setIsServerOnline] =
+        useState(false);
 
-    // --------------------------------------------------
-    // ACTIVE APPLICATION SECTION
-    // --------------------------------------------------
-    const [activeSection, setActiveSection] = useState('dashboard');
+    // =========================================================
+    // ACTIVE SECTION
+    // =========================================================
 
-    // --------------------------------------------------
-    // SHARED LOCATION STATE
-    // Default: Bellandur Lake for the existing
-    // Eco-Watch dashboard.
-    // --------------------------------------------------
+    const [activeSection, setActiveSection] =
+        useState('dashboard');
+
+    // =========================================================
+    // MONITORING LOCATION
+    // =========================================================
+
     const [location, setLocation] = useState({
         lat: 12.9306,
         lon: 77.6710,
     });
 
-    // --------------------------------------------------
-    // REFRESH TRIGGER FOR DASHBOARD DATA
-    // --------------------------------------------------
-    const [refreshTrigger, setRefreshTrigger] = useState(0);
+    // =========================================================
+    // DASHBOARD REFRESH
+    // =========================================================
 
-    // --------------------------------------------------
+    const [refreshTrigger, setRefreshTrigger] =
+        useState(0);
+
+    // =========================================================
+    // LIVE IOT TELEMETRY
+    // =========================================================
+
+    const [telemetry, setTelemetry] =
+        useState(null);
+
+    const [telemetryLoading, setTelemetryLoading] =
+        useState(true);
+
+    const [telemetryError, setTelemetryError] =
+        useState(null);
+
+    // Used to calculate telemetry age without calling
+    // Date.now() directly during React render.
+    const [currentTime, setCurrentTime] =
+        useState(() => Date.now());
+
+    // =========================================================
     // FETCH DASHBOARD DATA
-    // --------------------------------------------------
+    // =========================================================
+
     useEffect(() => {
+
         const fetchDashboardData = async () => {
+
             try {
+
                 const [
                     healthRes,
                     statsRes,
                     historyRes,
                 ] = await Promise.all([
+
                     api
                         .checkHealth()
                         .catch(() => ({
@@ -82,36 +108,59 @@ export default function App() {
                     api.getHistory(),
                 ]);
 
-                // Backend status
+                // -------------------------------------------------
+                // SERVER STATUS
+                // -------------------------------------------------
+
                 if (
                     healthRes.data?.status ===
                     'API is running'
                 ) {
+
                     setIsServerOnline(true);
+
                 } else {
+
                     setIsServerOnline(false);
                 }
 
-                // Statistics
-                if (statsRes.data) {
-                    setStats(statsRes.data);
+                // -------------------------------------------------
+                // STATISTICS
+                // -------------------------------------------------
+
+                if (
+                    statsRes.data
+                ) {
+
+                    setStats(
+                        statsRes.data
+                    );
                 }
 
-                // Prediction history
-                if (historyRes.data) {
-                    setHistory(historyRes.data);
+                // -------------------------------------------------
+                // PREDICTION HISTORY
+                // -------------------------------------------------
 
-                    // Use newest historical prediction
-                    // as the latest result.
+                if (
+                    historyRes.data
+                ) {
+
+                    setHistory(
+                        historyRes.data
+                    );
+
                     if (
                         historyRes.data.length > 0
                     ) {
+
                         setLatestPrediction(
                             historyRes.data[0]
                         );
                     }
                 }
+
             } catch (error) {
+
                 console.error(
                     'Dashboard initialization failed:',
                     error
@@ -126,163 +175,407 @@ export default function App() {
         };
 
         fetchDashboardData();
+
     }, [refreshTrigger]);
 
-    // --------------------------------------------------
-    // FETCH LATEST IoT TELEMETRY
-    // --------------------------------------------------
+    // =========================================================
+    // LIVE IOT TELEMETRY
+    // =========================================================
+    //
+    // This polls the backend every 5 seconds.
+    //
+    // IMPORTANT:
+    // IoT data is displayed separately from the ML prediction.
+    // It does NOT replace the normal ML prediction.
+    // =========================================================
+
     useEffect(() => {
-        let cancelled = false;
+
+        let mounted = true;
 
         const fetchLatestTelemetry = async () => {
+
             try {
+
                 const response =
                     await api.getLatestIoTTelemetry();
 
-                if (cancelled) {
-                    return;
-                }
+                if (
+                    mounted &&
+                    response.data?.data
+                ) {
 
-                const data = response?.data?.data;
+                    setTelemetry(
+                        response.data.data
+                    );
 
-                if (data) {
-                    setTelemetry(data);
-                    setTelemetryError('');
-                } else {
                     setTelemetryError(
-                        'No IoT telemetry data received.'
+                        null
                     );
                 }
-            } catch (error) {
-                if (cancelled) {
-                    return;
+
+            } catch {
+
+                if (
+                    mounted
+                ) {
+
+                    setTelemetryError(
+                        'No IoT telemetry available.'
+                    );
                 }
 
-                console.error(
-                    'IoT telemetry fetch failed:',
-                    error
-                );
-
-                setTelemetryError(
-                    'Unable to retrieve live IoT telemetry.'
-                );
             } finally {
-                if (!cancelled) {
-                    setTelemetryLoading(false);
+
+                if (
+                    mounted
+                ) {
+
+                    setTelemetryLoading(
+                        false
+                    );
                 }
             }
         };
 
+        // Initial request
         fetchLatestTelemetry();
 
-        const intervalId = setInterval(
-            fetchLatestTelemetry,
-            5000
-        );
+        // Continue polling every 5 seconds
+        const interval =
+            setInterval(
+                fetchLatestTelemetry,
+                5000
+            );
 
         return () => {
-            cancelled = true;
-            clearInterval(intervalId);
+
+            mounted = false;
+
+            clearInterval(
+                interval
+            );
         };
+
     }, []);
 
-    // --------------------------------------------------
-    // CLOCK FOR TELEMETRY AGE
-    // --------------------------------------------------
+    // =========================================================
+    // TELEMETRY CLOCK
+    // =========================================================
+
     useEffect(() => {
-        const timer = setInterval(() => {
-            setCurrentTime(Date.now());
-        }, 1000);
+
+        const clock =
+            setInterval(() => {
+
+                setCurrentTime(
+                    Date.now()
+                );
+
+            }, 1000);
 
         return () => {
-            clearInterval(timer);
+
+            clearInterval(
+                clock
+            );
         };
+
     }, []);
 
-    // --------------------------------------------------
+    // =========================================================
     // TELEMETRY AGE
-    // --------------------------------------------------
-    const getTelemetryAgeSeconds = () => {
-        const timestamp = new Date(
-            telemetry?.createdAt
-        ).getTime();
+    // =========================================================
 
-        if (!Number.isFinite(timestamp)) {
+    const getTelemetryAgeSeconds = () => {
+
+        if (
+            !telemetry?.createdAt
+        ) {
+
+            return null;
+        }
+
+        const timestamp =
+            new Date(
+                telemetry.createdAt
+            ).getTime();
+
+        if (
+            Number.isNaN(timestamp)
+        ) {
+
             return null;
         }
 
         return Math.max(
             0,
             Math.floor(
-                (currentTime - timestamp) / 1000
+                (
+                    currentTime -
+                    timestamp
+                ) / 1000
             )
         );
     };
 
-    const telemetryAgeSeconds =
+    const telemetryAge =
         getTelemetryAgeSeconds();
 
-    const isTelemetryLive =
-        telemetryAgeSeconds !== null &&
-        telemetryAgeSeconds <= 15;
+    // =========================================================
+    // IOT CONNECTION STATE
+    // =========================================================
 
-    const formatTelemetryTime = () => {
-        if (!telemetry?.createdAt) {
-            return 'Not available';
+    const isIoTLive =
+        telemetryAge !== null &&
+        telemetryAge <= 30;
+
+    const hasIoTData =
+        telemetry !== null;
+
+    let iotConnectionStatus =
+        'OFFLINE';
+
+    if (
+        telemetryLoading
+    ) {
+
+        iotConnectionStatus =
+            'WAITING';
+
+    } else if (
+        isIoTLive
+    ) {
+
+        iotConnectionStatus =
+            'LIVE';
+
+    } else if (
+        hasIoTData
+    ) {
+
+        iotConnectionStatus =
+            'STALE';
+    }
+
+    // =========================================================
+    // IOT SENSOR EVALUATION
+    // =========================================================
+    //
+    // The IoT sensors do NOT run the ML bloom prediction.
+    //
+    // They provide current water-quality measurements:
+    //
+    // pH
+    // Water temperature
+    // Turbidity
+    //
+    // We evaluate the pH against the configured safety range.
+    // =========================================================
+
+    let iotRisk =
+        'UNAVAILABLE';
+
+    if (
+        isIoTLive &&
+        telemetry
+    ) {
+
+        const ph =
+            Number(
+                telemetry.ph
+            );
+
+        if (
+            ph < 6 ||
+            ph > 9
+        ) {
+
+            iotRisk =
+                'EMERGENCY';
+
+        } else {
+
+            iotRisk =
+                'SAFE';
         }
+    }
 
-        const date = new Date(
-            telemetry.createdAt
+    // =========================================================
+    // NEW ML PREDICTION CALLBACK
+    // =========================================================
+
+    const handleNewPrediction = (
+        newResult
+    ) => {
+
+        setLatestPrediction(
+            newResult
         );
-
-        if (Number.isNaN(date.getTime())) {
-            return 'Not available';
-        }
-
-        return date.toLocaleString();
-    };
-
-    // --------------------------------------------------
-    // NEW PREDICTION CALLBACK
-    // --------------------------------------------------
-    const handleNewPrediction = (newResult) => {
-        setLatestPrediction(newResult);
 
         toast.success(
             'Prediction completed successfully!'
         );
 
         // Refresh statistics and history.
-        setRefreshTrigger((prev) => prev + 1);
+        setRefreshTrigger(
+            (prev) => prev + 1
+        );
     };
 
-    // --------------------------------------------------
+    // =========================================================
     // MANUAL REFRESH
-    // --------------------------------------------------
-    const handleRefresh = () => {
-        toast('Syncing latest database records...', {
-            icon: '🔄',
-        });
+    // =========================================================
 
-        setRefreshTrigger((prev) => prev + 1);
+    const handleRefresh = () => {
+
+        toast(
+            'Syncing latest database records...',
+            {
+                icon: '🔄',
+            }
+        );
+
+        setRefreshTrigger(
+            (prev) => prev + 1
+        );
     };
 
-    // --------------------------------------------------
+    // =========================================================
+    // STATUS STYLE HELPER
+    // =========================================================
+
+    const getStatusClasses = (
+        status
+    ) => {
+
+        switch (
+            status
+        ) {
+
+            case 'CRITICAL':
+
+                return {
+                    container:
+                        'border-red-200 bg-red-50',
+
+                    badge:
+                        'bg-red-100 text-red-700 border-red-200',
+
+                    value:
+                        'text-red-600',
+                };
+
+            case 'EMERGENCY':
+
+                return {
+                    container:
+                        'border-red-300 bg-red-50',
+
+                    badge:
+                        'bg-red-100 text-red-700 border-red-200',
+
+                    value:
+                        'text-red-600',
+                };
+
+            case 'WARNING':
+
+                return {
+                    container:
+                        'border-amber-200 bg-amber-50',
+
+                    badge:
+                        'bg-amber-100 text-amber-700 border-amber-200',
+
+                    value:
+                        'text-amber-600',
+                };
+
+            case 'SAFE':
+
+                return {
+                    container:
+                        'border-emerald-200 bg-emerald-50',
+
+                    badge:
+                        'bg-emerald-100 text-emerald-700 border-emerald-200',
+
+                    value:
+                        'text-emerald-600',
+                };
+
+            default:
+
+                return {
+                    container:
+                        'border-slate-200 bg-slate-50',
+
+                    badge:
+                        'bg-slate-100 text-slate-600 border-slate-200',
+
+                    value:
+                        'text-slate-500',
+                };
+        }
+    };
+
+    // =========================================================
+    // ML VALUES
+    // =========================================================
+
+    const mlProbability =
+        latestPrediction?.bloom_probability;
+
+    const mlNDCI =
+        latestPrediction?.predicted_ndci;
+
+    const mlStatus =
+        latestPrediction?.status ||
+        'UNAVAILABLE';
+
+    const mlConfidence =
+        latestPrediction?.confidence ||
+        '—';
+
+    const mlRiskScore =
+        latestPrediction?.risk_score;
+
+    const mlStyles =
+        getStatusClasses(
+            mlStatus
+        );
+
+    const iotStyles =
+        getStatusClasses(
+            iotRisk
+        );
+
+    // =========================================================
     // RENDER
-    // --------------------------------------------------
+    // =========================================================
+
     return (
+
         <div className="min-h-screen bg-gradient-to-br from-sky-100 via-slate-50 to-emerald-100 pb-12">
 
             {/* =================================================
-                TOAST NOTIFICATIONS
+                TOASTS
                 ================================================= */}
+
             <Toaster
                 position="top-right"
                 toastOptions={{
                     style: {
-                        background: '#ffffff',
-                        color: '#1e293b',
-                        border: '1px solid #e2e8f0',
+                        background:
+                            '#ffffff',
+
+                        color:
+                            '#1e293b',
+
+                        border:
+                            '1px solid #e2e8f0',
+
                         boxShadow:
                             '0 4px 6px -1px rgb(0 0 0 / 0.1)',
                     },
@@ -290,20 +583,27 @@ export default function App() {
             />
 
             {/* =================================================
-                TOP NAVIGATION
+                NAVBAR
                 ================================================= */}
+
             <Navbar
-                isOnline={isServerOnline}
-                activeSection={activeSection}
-                onSectionChange={setActiveSection}
+                isOnline={
+                    isServerOnline
+                }
+
+                activeSection={
+                    activeSection
+                }
+
+                onSectionChange={
+                    setActiveSection
+                }
             />
 
             {/* =================================================
                 DASHBOARD
-                IMPORTANT:
-                This component remains mounted even when
-                Citizen Science is active. We only hide it.
                 ================================================= */}
+
             <div
                 className={
                     activeSection === 'dashboard'
@@ -311,221 +611,455 @@ export default function App() {
                         : 'hidden'
                 }
             >
+
                 <main className="mx-auto mt-16 max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
 
                     {/* =================================================
-                        KPI / STATISTICS SECTION
+                        DASHBOARD STATISTICS
                         ================================================= */}
+
                     <ErrorBoundary
                         fallbackMessage="Dashboard statistics are temporarily unavailable."
                     >
+
                         <StatsOverview
-                            stats={stats}
-                            onRefresh={handleRefresh}
+                            stats={
+                                stats
+                            }
+
+                            onRefresh={
+                                handleRefresh
+                            }
                         />
+
                     </ErrorBoundary>
 
                     {/* =================================================
-                        LIVE IoT TELEMETRY
+                        TWO INDEPENDENT OUTPUTS
                         ================================================= */}
-                    <ErrorBoundary
-                        fallbackMessage="Live IoT telemetry is temporarily unavailable."
-                    >
-                        <section className="rounded-2xl border border-slate-200 bg-white/80 p-5 shadow-sm backdrop-blur">
-                            <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+
+                    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+
+                        {/* =================================================
+                            NORMAL ML PREDICTION
+                            ================================================= */}
+
+                        <div
+                            className={`
+                                rounded-2xl
+                                border
+                                p-6
+                                shadow-sm
+                                ${mlStyles.container}
+                            `}
+                        >
+
+                            {/* HEADER */}
+
+                            <div className="flex items-start justify-between">
+
                                 <div>
-                                    <div className="flex items-center gap-3">
-                                        <h2 className="text-lg font-semibold text-slate-800">
-                                            Live IoT Telemetry
-                                        </h2>
 
-                                        <span
-                                            className={
-                                                isTelemetryLive
-                                                    ? 'rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-medium text-emerald-700'
-                                                    : 'rounded-full bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-700'
-                                            }
-                                        >
-                                            {isTelemetryLive
-                                                ? 'LIVE'
-                                                : telemetry
-                                                  ? 'STALE'
-                                                  : 'WAITING'}
-                                        </span>
-                                    </div>
-
-                                    <p className="mt-1 text-sm text-slate-500">
-                                        ESP32 environmental sensor node
+                                    <p className="text-xs font-bold uppercase tracking-[0.2em] text-slate-500">
+                                        Normal ML Prediction
                                     </p>
+
+                                    <h2 className="mt-1 text-xl font-bold text-slate-900">
+                                        Satellite + Machine Learning
+                                    </h2>
+
                                 </div>
 
-                                <div className="text-sm text-slate-500">
-                                    Device:{' '}
-                                    <span className="font-medium text-slate-700">
-                                        {telemetry?.device_id ||
-                                            'ECOWATCH-01'}
-                                    </span>
+                                <div
+                                    className={`
+                                        rounded-full
+                                        border
+                                        px-3
+                                        py-1
+                                        text-xs
+                                        font-bold
+                                        ${mlStyles.badge}
+                                    `}
+                                >
+                                    {mlStatus}
                                 </div>
+
                             </div>
 
-                            {telemetryLoading && !telemetry ? (
-                                <div className="rounded-xl bg-slate-50 p-6 text-sm text-slate-500">
-                                    Waiting for the latest ESP32 telemetry...
+                            {/* ML VALUES */}
+
+                            <div className="mt-6 grid grid-cols-2 gap-4">
+
+                                {/* BLOOM PROBABILITY */}
+
+                                <div className="rounded-xl bg-white/80 p-4">
+
+                                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                                        Bloom Probability
+                                    </p>
+
+                                    <p
+                                        className={`
+                                            mt-1
+                                            text-3xl
+                                            font-bold
+                                            ${mlStyles.value}
+                                        `}
+                                    >
+
+                                        {Number.isFinite(
+                                            Number(
+                                                mlProbability
+                                            )
+                                        )
+                                            ? `${Number(
+                                                mlProbability
+                                            ).toFixed(2)}%`
+                                            : '—'}
+
+                                    </p>
+
                                 </div>
-                            ) : telemetryError && !telemetry ? (
-                                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-700">
-                                    {telemetryError}
+
+                                {/* PREDICTED NDCI */}
+
+                                <div className="rounded-xl bg-white/80 p-4">
+
+                                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                                        Predicted NDCI
+                                    </p>
+
+                                    <p className="mt-1 text-3xl font-bold text-slate-900">
+
+                                        {Number.isFinite(
+                                            Number(
+                                                mlNDCI
+                                            )
+                                        )
+                                            ? Number(
+                                                mlNDCI
+                                            ).toFixed(4)
+                                            : '—'}
+
+                                    </p>
+
                                 </div>
-                            ) : (
-                                <>
-                                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
 
-                                        {/* Water Temperature */}
-                                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                                            <p className="text-sm text-slate-500">
-                                                Water Temperature
-                                            </p>
+                            </div>
 
-                                            <p className="mt-2 text-2xl font-bold text-slate-800">
-                                                {Number.isFinite(
-                                                    Number(
-                                                        telemetry?.water_temperature_c
-                                                    )
-                                                )
-                                                    ? Number(
-                                                          telemetry.water_temperature_c
-                                                      ).toFixed(2)
-                                                    : '--'}
-                                                <span className="ml-1 text-base font-medium">
-                                                    °C
-                                                </span>
-                                            </p>
-                                        </div>
+                            {/* CONFIDENCE / SCORE */}
 
-                                        {/* pH */}
-                                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                                            <p className="text-sm text-slate-500">
-                                                pH
-                                            </p>
+                            <div className="mt-4 flex items-center justify-between rounded-xl bg-white/70 px-4 py-3">
 
-                                            <p className="mt-2 text-2xl font-bold text-slate-800">
-                                                {Number.isFinite(
-                                                    Number(
-                                                        telemetry?.ph
-                                                    )
-                                                )
-                                                    ? Number(
-                                                          telemetry.ph
-                                                      ).toFixed(2)
-                                                    : '--'}
-                                            </p>
-                                        </div>
+                                <div>
 
-                                        {/* Turbidity Voltage */}
-                                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                                            <p className="text-sm text-slate-500">
-                                                Turbidity Voltage
-                                            </p>
+                                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                                        Model Confidence
+                                    </p>
 
-                                            <p className="mt-2 text-2xl font-bold text-slate-800">
-                                                {Number.isFinite(
-                                                    Number(
-                                                        telemetry?.turbidity_voltage
-                                                    )
-                                                )
-                                                    ? Number(
-                                                          telemetry.turbidity_voltage
-                                                      ).toFixed(3)
-                                                    : '--'}
-                                                <span className="ml-1 text-base font-medium">
-                                                    V
-                                                </span>
-                                            </p>
-                                        </div>
+                                    <p className="mt-1 text-sm font-bold text-slate-800">
+                                        {mlConfidence}
+                                    </p>
 
-                                        {/* Estimated NTU */}
-                                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                                            <p className="text-sm text-slate-500">
-                                                Estimated Turbidity
-                                            </p>
+                                </div>
 
-                                            <p className="mt-2 text-2xl font-bold text-slate-800">
-                                                {Number.isFinite(
-                                                    Number(
-                                                        telemetry?.turbidity_ntu_est
-                                                    )
-                                                )
-                                                    ? Number(
-                                                          telemetry.turbidity_ntu_est
-                                                      ).toFixed(2)
-                                                    : '--'}
-                                                <span className="ml-1 text-base font-medium">
-                                                    NTU
-                                                </span>
-                                            </p>
+                                <div className="text-right">
 
-                                            <p className="mt-1 text-xs text-slate-400">
-                                                Reference-curve estimate
-                                            </p>
-                                        </div>
+                                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                                        Risk Score
+                                    </p>
+
+                                    <p className="mt-1 text-sm font-bold text-slate-800">
+
+                                        {Number.isFinite(
+                                            Number(
+                                                mlRiskScore
+                                            )
+                                        )
+                                            ? `${Number(
+                                                mlRiskScore
+                                            ).toFixed(2)}%`
+                                            : '—'}
+
+                                    </p>
+
+                                </div>
+
+                            </div>
+
+                            <p className="mt-4 text-xs text-slate-600">
+
+                                Uses live satellite/weather inputs
+                                sent through the XGBoost/SVR
+                                prediction pipeline.
+
+                            </p>
+
+                        </div>
+
+                        {/* =================================================
+                            IOT SENSOR EVALUATION
+                            ================================================= */}
+
+                        <div
+                            className={`
+                                rounded-2xl
+                                border
+                                p-6
+                                shadow-sm
+                                ${iotStyles.container}
+                            `}
+                        >
+
+                            {/* HEADER */}
+
+                            <div className="flex items-start justify-between">
+
+                                <div>
+
+                                    <p className="text-xs font-bold uppercase tracking-[0.2em] text-slate-500">
+                                        IoT Sensor Evaluation
+                                    </p>
+
+                                    <h2 className="mt-1 text-xl font-bold text-slate-900">
+                                        ESP32 Water-Quality Sensors
+                                    </h2>
+
+                                </div>
+
+                                <div
+                                    className={`
+                                        rounded-full
+                                        border
+                                        px-3
+                                        py-1
+                                        text-xs
+                                        font-bold
+                                        ${iotStyles.badge}
+                                    `}
+                                >
+                                    {iotConnectionStatus}
+                                </div>
+
+                            </div>
+
+                            {/* DEVICE / IOT RISK */}
+
+                            <div className="mt-4 rounded-xl bg-white/80 px-4 py-3">
+
+                                <div className="flex items-center justify-between">
+
+                                    <div>
+
+                                        <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                                            Device
+                                        </p>
+
+                                        <p className="mt-1 text-sm font-bold text-slate-800">
+
+                                            {telemetry?.device_id ||
+                                                'ECOWATCH-01'}
+
+                                        </p>
+
                                     </div>
 
-                                    <div className="mt-4 flex flex-col gap-1 text-xs text-slate-400 sm:flex-row sm:items-center sm:justify-between">
-                                        <span>
-                                            Last received:{' '}
-                                            {formatTelemetryTime()}
-                                        </span>
+                                    <div className="text-right">
 
-                                        <span>
-                                            {telemetryAgeSeconds !== null
-                                                ? `Updated ${telemetryAgeSeconds} second${
-                                                      telemetryAgeSeconds === 1
-                                                          ? ''
-                                                          : 's'
-                                                  } ago`
-                                                : 'Update age unavailable'}
-                                        </span>
+                                        <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                                            IoT Risk
+                                        </p>
+
+                                        <p
+                                            className={`
+                                                mt-1
+                                                text-sm
+                                                font-bold
+                                                ${iotStyles.value}
+                                            `}
+                                        >
+                                            {iotRisk}
+                                        </p>
+
                                     </div>
 
-                                    {telemetryError && (
-                                        <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
-                                            {telemetryError} Showing the last
-                                            successfully received reading.
-                                        </div>
-                                    )}
-                                </>
-                            )}
-                        </section>
-                    </ErrorBoundary>
+                                </div>
+
+                            </div>
+
+                            {/* SENSOR VALUES */}
+
+                            <div className="mt-4 grid grid-cols-3 gap-3">
+
+                                {/* PH */}
+
+                                <div className="rounded-xl bg-white/80 p-3">
+
+                                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                                        pH
+                                    </p>
+
+                                    <p className="mt-1 text-xl font-bold text-slate-900">
+
+                                        {telemetry?.ph !== undefined
+                                            ? Number(
+                                                telemetry.ph
+                                            ).toFixed(2)
+                                            : '—'}
+
+                                    </p>
+
+                                </div>
+
+                                {/* WATER TEMPERATURE */}
+
+                                <div className="rounded-xl bg-white/80 p-3">
+
+                                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                                        Water Temp
+                                    </p>
+
+                                    <p className="mt-1 text-xl font-bold text-slate-900">
+
+                                        {telemetry?.water_temperature_c !== undefined
+                                            ? `${Number(
+                                                telemetry.water_temperature_c
+                                            ).toFixed(2)}°C`
+                                            : '—'}
+
+                                    </p>
+
+                                </div>
+
+                                {/* TURBIDITY */}
+
+                                <div className="rounded-xl bg-white/80 p-3">
+
+                                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                                        Turbidity
+                                    </p>
+
+                                    <p className="mt-1 text-xl font-bold text-slate-900">
+
+                                        {telemetry?.turbidity_ntu_est !== undefined
+                                            ? Number(
+                                                telemetry.turbidity_ntu_est
+                                            ).toFixed(1)
+                                            : '—'}
+
+                                    </p>
+
+                                    <p className="text-[9px] text-slate-400">
+                                        estimated NTU
+                                    </p>
+
+                                </div>
+
+                            </div>
+
+                            {/* TELEMETRY STATUS */}
+
+                            <div className="mt-4 rounded-xl bg-white/70 px-4 py-3">
+
+                                {telemetryError &&
+                                !telemetry ? (
+
+                                    <p className="text-xs font-medium text-slate-500">
+                                        No IoT telemetry has been received yet.
+                                    </p>
+
+                                ) : telemetryAge !== null ? (
+
+                                    <div className="flex items-center justify-between">
+
+                                        <p className="text-xs text-slate-500">
+
+                                            Last received:
+
+                                            {' '}
+
+                                            {telemetryAge < 60
+                                                ? `${telemetryAge} seconds ago`
+                                                : `${Math.floor(
+                                                    telemetryAge / 60
+                                                )} minutes ago`}
+
+                                        </p>
+
+                                        <p className="text-xs font-semibold text-slate-500">
+
+                                            {isIoTLive
+                                                ? 'Live sensor connection'
+                                                : 'Telemetry is stale'}
+
+                                        </p>
+
+                                    </div>
+
+                                ) : (
+
+                                    <p className="text-xs font-medium text-slate-500">
+                                        Waiting for ESP32 telemetry...
+                                    </p>
+
+                                )}
+
+                            </div>
+
+                            <p className="mt-4 text-xs text-slate-600">
+
+                                Evaluates current physical sensor
+                                measurements separately from the
+                                ML bloom prediction.
+
+                            </p>
+
+                        </div>
+
+                    </div>
 
                     {/* =================================================
                         MAIN DASHBOARD GRID
                         ================================================= */}
+
                     <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
 
                         {/* =================================================
                             LEFT COLUMN
                             ================================================= */}
+
                         <div className="flex flex-col gap-6 lg:col-span-1">
 
-                            {/* Prediction Controls */}
+                            {/* PREDICTION PANEL */}
+
                             <ErrorBoundary
                                 fallbackMessage="Prediction module unavailable."
                             >
+
                                 <PredictionPanel
                                     onPredictionComplete={
                                         handleNewPrediction
                                     }
-                                    location={location}
-                                    onLocationChange={setLocation}
+
+                                    location={
+                                        location
+                                    }
+
+                                    onLocationChange={
+                                        setLocation
+                                    }
                                 />
+
                             </ErrorBoundary>
 
-                            {/* ML Diagnostics */}
+                            {/* MODEL DIAGNOSTICS */}
+
                             <ErrorBoundary
                                 fallbackMessage="Model diagnostics unavailable."
                             >
+
                                 <ModelDiagnostics />
+
                             </ErrorBoundary>
 
                         </div>
@@ -533,73 +1067,100 @@ export default function App() {
                         {/* =================================================
                             RIGHT COLUMN
                             ================================================= */}
+
                         <div className="space-y-6 lg:col-span-2">
 
-                            {/* Alert Banner */}
+                            {/* =================================================
+                                FINAL ECO-WATCH RISK
+                                ================================================= */}
+
                             <ErrorBoundary
                                 fallbackMessage="Alert module unavailable. Check the prediction response."
                             >
+
                                 <AlertBanner
                                     prediction={
                                         latestPrediction
                                     }
                                 />
+
                             </ErrorBoundary>
 
-                            {/* Spatial Map */}
+                            {/* =================================================
+                                SPATIAL MAP
+                                ================================================= */}
+
                             <ErrorBoundary
                                 fallbackMessage="Spatial mapping service is currently unavailable."
                             >
+
                                 <SpatialMap
-                                    location={location}
+                                    location={
+                                        location
+                                    }
+
                                     prediction={
                                         latestPrediction
                                     }
                                 />
+
                             </ErrorBoundary>
 
-                            {/* Historical Charts */}
+                            {/* =================================================
+                                HISTORICAL TREND
+                                ================================================= */}
+
                             <ErrorBoundary
                                 fallbackMessage="Historical trend charts are temporarily unavailable."
                             >
+
                                 <TrendCharts
-                                    history={history}
+                                    history={
+                                        history
+                                    }
                                 />
+
                             </ErrorBoundary>
 
                         </div>
+
                     </div>
 
                     {/* =================================================
-                        HISTORY / AUDIT LOG
+                        PREDICTION HISTORY
                         ================================================= */}
+
                     <ErrorBoundary
                         fallbackMessage="Prediction history could not be displayed."
                     >
+
                         <HistoryTable
-                            history={history}
+                            history={
+                                history
+                            }
                         />
+
                     </ErrorBoundary>
 
                 </main>
+
             </div>
 
             {/* =================================================
                 CITIZEN SCIENCE
-
-                IMPORTANT:
-                CitizenSciencePage also remains mounted even
-                when Dashboard is active. Its React state is
-                therefore preserved.
                 ================================================= */}
+
             <div
                 className={
-                    activeSection === 'citizen-science'
+                    activeSection ===
+                    'citizen-science'
                         ? 'block'
                         : 'hidden'
                 }
             >
+
                 <CitizenSciencePage />
+
             </div>
 
         </div>

@@ -31,42 +31,61 @@ require('dotenv').config({
 // MODELS
 // =========================================================
 
-const Prediction = require('./models/Prediction');
-const IoTTelemetry = require('./models/IoTTelemetry');
+const Prediction =
+    require('./models/Prediction');
+
+const IoTTelemetry =
+    require('./models/IoTTelemetry');
 
 // =========================================================
-// OPTIONAL CITIZEN SCIENCE ROUTES
+// CITIZEN SCIENCE ROUTES
 // =========================================================
 //
-// Keep your existing Citizen Science routes if your
-// project already has them.
-// Change the path below only if your route file has
-// a different filename.
+// IMPORTANT:
+// The actual route file is:
+//
+// backend/routes/citizenReports.js
+//
+// It provides:
+//
+// GET  /
+// POST /upload-photo
+// GET  /:id
+// PATCH /:id/status
+//
+// When mounted at:
+//
+// /api/citizen-reports
+//
+// the final endpoints become:
+//
+// GET  /api/citizen-reports
+// POST /api/citizen-reports/upload-photo
+// GET  /api/citizen-reports/:id
+// PATCH /api/citizen-reports/:id/status
 //
 // =========================================================
 
-let citizenRoutes = null;
-
-try {
-    citizenRoutes = require('./routes/citizenRoutes');
-} catch (error) {
-    console.log(
-        'ℹ️ Citizen Science route module not loaded.'
-    );
-}
+const citizenReportsRoutes =
+    require('./routes/citizenReports');
 
 // =========================================================
 // CONSTANTS
 // =========================================================
 
-const PORT = process.env.PORT || 5000;
+const PORT =
+    process.env.PORT || 5000;
 
 const HISTORY_LIMIT = 50;
 
 const IOT_HISTORY_LIMIT = 50;
 
-// Final production model
-const MODEL_VERSION = 'Bellandur-XGBoost-v1';
+const MODEL_VERSION =
+    'Bellandur-XGBoost-v1';
+
+// ESP32 sends telemetry every 5 seconds.
+// Consider data fresh for 30 seconds.
+const IOT_FRESHNESS_SECONDS = 30;
 
 // =========================================================
 // EXPRESS APP
@@ -87,6 +106,19 @@ app.use(
 );
 
 // =========================================================
+// CITIZEN SCIENCE ROUTES
+// =========================================================
+
+app.use(
+    '/api/citizen-reports',
+    citizenReportsRoutes
+);
+
+console.log(
+    '✅ Citizen Science routes mounted at /api/citizen-reports'
+);
+
+// =========================================================
 // MONGODB
 // =========================================================
 
@@ -103,31 +135,19 @@ mongoose
         }
     )
     .then(() => {
+
         console.log(
             '✅ Connected to MongoDB Atlas successfully!'
         );
+
     })
     .catch((err) => {
+
         console.error(
             '❌ MongoDB Connection Error:',
             err
         );
     });
-
-// =========================================================
-// CITIZEN SCIENCE ROUTES
-// =========================================================
-
-if (citizenRoutes) {
-    app.use(
-        '/api/citizen-reports',
-        citizenRoutes
-    );
-
-    console.log(
-        '✅ Citizen Science routes loaded.'
-    );
-}
 
 // =========================================================
 // HEALTH CHECK
@@ -138,9 +158,15 @@ app.get(
     (req, res) => {
 
         res.json({
-            status: 'API is running',
-            version: MODEL_VERSION,
-            timestamp: new Date()
+
+            status:
+                'API is running',
+
+            version:
+                MODEL_VERSION,
+
+            timestamp:
+                new Date()
         });
     }
 );
@@ -179,10 +205,16 @@ app.get(
                 });
 
             res.json({
-                total_predictions: total,
+
+                total_predictions:
+                    total,
+
                 safe,
+
                 warning,
+
                 critical,
+
                 emergency
             });
 
@@ -194,6 +226,7 @@ app.get(
             );
 
             res.status(500).json({
+
                 error:
                     'Failed to retrieve prediction statistics.'
             });
@@ -217,9 +250,13 @@ app.get(
                     .sort({
                         createdAt: -1
                     })
-                    .limit(HISTORY_LIMIT);
+                    .limit(
+                        HISTORY_LIMIT
+                    );
 
-            res.json(history);
+            res.json(
+                history
+            );
 
         } catch (err) {
 
@@ -229,6 +266,7 @@ app.get(
             );
 
             res.status(500).json({
+
                 error:
                     'Failed to retrieve prediction history.'
             });
@@ -245,16 +283,22 @@ app.post(
     (req, res) => {
 
         const {
+
             Month,
+
             Mean_Temp_C,
+
             Air_Temp_C,
+
             Wind_Speed_kmh,
+
             pH_Level
+
         } = req.body;
 
-        // -------------------------------------------------
+        // =================================================
         // INPUT VALIDATION
-        // -------------------------------------------------
+        // =================================================
 
         if (
             typeof Month !== 'number' ||
@@ -263,6 +307,7 @@ app.post(
         ) {
 
             return res.status(400).json({
+
                 error:
                     'Invalid Month. Must be an integer between 1 and 12.'
             });
@@ -274,6 +319,7 @@ app.post(
         ) {
 
             return res.status(400).json({
+
                 error:
                     'Temperatures must be numeric.'
             });
@@ -285,6 +331,7 @@ app.post(
         ) {
 
             return res.status(400).json({
+
                 error:
                     'Wind speed must be a positive number.'
             });
@@ -300,58 +347,110 @@ app.post(
         ) {
 
             return res.status(400).json({
+
                 error:
                     'pH level must be between 0 and 14.'
             });
         }
 
-        // -------------------------------------------------
+        // =================================================
         // PYTHON BRIDGE INPUT
-        // -------------------------------------------------
+        // =================================================
 
         const payload =
             JSON.stringify({
+
                 Month,
+
+                Mean_Temp_C,
+
                 Air_Temp_C,
+
                 Wind_Speed_kmh
             });
 
+        // =================================================
+        // PYTHON EXECUTABLE
+        // =================================================
+
         const pythonExecutable =
             path.join(
+
                 __dirname,
+
                 '..',
+
                 'env',
+
                 'Scripts',
+
                 'python.exe'
             );
 
+        // =================================================
+        // PREDICTION BRIDGE
+        // =================================================
+
         const scriptPath =
             path.join(
+
                 __dirname,
+
                 '..',
+
                 'ml-engine',
-                'inference',
+
                 'predict_bridge.py'
             );
 
         console.log(
-            '[Prediction] Starting Python bridge...'
+            '\n========================================'
         );
+
+        console.log(
+            '🤖 ECO-WATCH ML PREDICTION'
+        );
+
+        console.log(
+            '========================================'
+        );
+
+        console.log(
+            '[Prediction] Python executable:',
+            pythonExecutable
+        );
+
+        console.log(
+            '[Prediction] Python script:',
+            scriptPath
+        );
+
+        console.log(
+            '[Prediction] Input:',
+            payload
+        );
+
+        // =================================================
+        // START PYTHON
+        // =================================================
 
         const pythonProcess =
             spawn(
+
                 pythonExecutable,
+
                 [
                     scriptPath,
+
                     payload
                 ]
             );
 
         let dataString = '';
 
-        // -------------------------------------------------
+        // =================================================
         // PYTHON STDOUT
-        // -------------------------------------------------
+        // =================================================
 
         pythonProcess.stdout.on(
             'data',
@@ -362,9 +461,9 @@ app.post(
             }
         );
 
-        // -------------------------------------------------
+        // =================================================
         // PYTHON STDERR
-        // -------------------------------------------------
+        // =================================================
 
         pythonProcess.stderr.on(
             'data',
@@ -376,9 +475,9 @@ app.post(
             }
         );
 
-        // -------------------------------------------------
+        // =================================================
         // PYTHON SPAWN ERROR
-        // -------------------------------------------------
+        // =================================================
 
         pythonProcess.on(
             'error',
@@ -389,9 +488,12 @@ app.post(
                     error
                 );
 
-                if (!res.headersSent) {
+                if (
+                    !res.headersSent
+                ) {
 
                     return res.status(500).json({
+
                         error:
                             'Failed to start Python prediction bridge.'
                     });
@@ -399,158 +501,420 @@ app.post(
             }
         );
 
-        // -------------------------------------------------
+        // =================================================
         // PYTHON PROCESS COMPLETE
-        // -------------------------------------------------
+        // =================================================
 
         pythonProcess.on(
             'close',
             async (code) => {
 
+                console.log(
+                    `[Prediction] Python process exited with code ${code}`
+                );
+
                 if (code !== 0) {
 
                     console.error(
-                        `Python script exited with code ${code}.`
+                        '[Prediction] Raw Python output:',
+                        dataString
                     );
 
                     return res.status(500).json({
+
                         error:
                             `Python process exited with error code ${code}.`
                     });
                 }
 
+                // =================================================
+                // PARSE PYTHON OUTPUT
+                // =================================================
+
                 try {
+
+                    const cleanOutput =
+                        dataString.trim();
+
+                    console.log(
+                        '[Prediction] Python output:',
+                        cleanOutput
+                    );
 
                     const result =
                         JSON.parse(
-                            dataString.trim()
+                            cleanOutput
                         );
 
-                    if (result.error) {
+                    if (
+                        result.error
+                    ) {
 
                         return res.status(500).json({
+
                             error:
                                 result.error
                         });
                     }
 
-                    // -------------------------------------------------
-                    // MODEL OUTPUT
-                    // -------------------------------------------------
+                    // =================================================
+                    // ACTUAL PYTHON MODEL OUTPUT
+                    // =================================================
 
                     const prob =
                         Number(
                             result.bloom_probability
                         );
 
-                    const probPercentage =
+                    const predictedNDCI =
                         Number(
-                            result.bloom_probability_percent
-                        );
-
-                    const previousNDCI =
-                        Number(
-                            result.previous_ndci
-                        );
-
-                    const daysSincePrevious =
-                        Number(
-                            result.days_since_previous
-                        );
-
-                    const ndciTrend =
-                        Number(
-                            result.ndci_trend
+                            result.predicted_ndci
                         );
 
                     if (
-                        !Number.isFinite(prob) ||
-                        !Number.isFinite(probPercentage) ||
-                        !Number.isFinite(previousNDCI) ||
-                        !Number.isFinite(daysSincePrevious) ||
-                        !Number.isFinite(ndciTrend)
+                        !Number.isFinite(
+                            prob
+                        ) ||
+                        !Number.isFinite(
+                            predictedNDCI
+                        )
                     ) {
 
+                        console.error(
+                            'Invalid prediction fields returned by Python model:',
+                            result
+                        );
+
                         return res.status(500).json({
+
                             error:
                                 'Invalid prediction returned by Python model.'
                         });
                     }
 
-                    // -------------------------------------------------
-                    // CONFIDENCE
-                    // -------------------------------------------------
+                    // =================================================
+                    // PROBABILITY PERCENTAGE
+                    // =================================================
 
-                    let confidence = 'LOW';
+                    const probPercentage =
+                        prob * 100;
+
+                    // =================================================
+                    // CONFIDENCE
+                    // =================================================
+
+                    let confidence =
+                        'LOW';
 
                     if (
                         probPercentage < 40
                     ) {
 
-                        confidence = 'LOW';
+                        confidence =
+                            'LOW';
 
                     } else if (
                         probPercentage <= 70
                     ) {
 
-                        confidence = 'MEDIUM';
+                        confidence =
+                            'MEDIUM';
 
                     } else {
 
-                        confidence = 'HIGH';
+                        confidence =
+                            'HIGH';
                     }
 
-                    // -------------------------------------------------
-                    // ALERT STATUS
-                    // -------------------------------------------------
+                    // =================================================
+                    // ML RISK ASSESSMENT
+                    // =================================================
 
-                    let alertStatus = 'SAFE';
+                    let mlAlertStatus =
+                        'SAFE';
 
-                    let recommendation =
+                    let mlRecommendation =
                         'No significant bloom risk detected.';
 
-                    // Physical pH emergency override
                     if (
-                        pH_Level !== undefined &&
+
+                        prob > 0.8 ||
+
+                        predictedNDCI > 0.35 ||
+
                         (
-                            pH_Level < 6.0 ||
-                            pH_Level > 9.0
+                            prob > 0.7 &&
+                            predictedNDCI > 0.3
                         )
+
+                    ) {
+
+                        mlAlertStatus =
+                            'CRITICAL';
+
+                        mlRecommendation =
+                            'High probability of harmful algal bloom detected. Immediate inspection recommended.';
+
+                    } else if (
+
+                        prob > 0.4 ||
+
+                        predictedNDCI > 0.2
+
+                    ) {
+
+                        mlAlertStatus =
+                            'WARNING';
+
+                        mlRecommendation =
+                            'Elevated bloom risk detected. Increased monitoring recommended.';
+                    }
+
+                    // =================================================
+                    // FETCH LATEST IOT TELEMETRY
+                    // =================================================
+
+                    let latestIoT =
+                        null;
+
+                    try {
+
+                        latestIoT =
+                            await IoTTelemetry
+                                .findOne()
+                                .sort({
+                                    createdAt: -1
+                                });
+
+                    } catch (
+                        iotFetchError
+                    ) {
+
+                        console.error(
+                            'Failed to retrieve latest IoT telemetry:',
+                            iotFetchError
+                        );
+
+                        latestIoT =
+                            null;
+                    }
+
+                    // =================================================
+                    // IOT RISK ASSESSMENT
+                    // =================================================
+
+                    let iotAvailable =
+                        false;
+
+                    let iotFresh =
+                        false;
+
+                    let iotAlertStatus =
+                        'UNAVAILABLE';
+
+                    let iotAgeSeconds =
+                        null;
+
+                    let iotData =
+                        null;
+
+                    // =================================================
+                    // IOT DATA AVAILABLE
+                    // =================================================
+
+                    if (
+                        latestIoT
+                    ) {
+
+                        const createdAt =
+                            new Date(
+                                latestIoT.createdAt
+                            );
+
+                        const now =
+                            new Date();
+
+                        iotAgeSeconds =
+                            Math.max(
+
+                                0,
+
+                                Math.round(
+
+                                    (
+                                        now.getTime() -
+                                        createdAt.getTime()
+                                    ) / 1000
+
+                                )
+                            );
+
+                        iotAvailable =
+                            true;
+
+                        iotFresh =
+                            iotAgeSeconds <=
+                            IOT_FRESHNESS_SECONDS;
+
+                        iotData = {
+
+                            available:
+                                true,
+
+                            fresh:
+                                iotFresh,
+
+                            age_seconds:
+                                iotAgeSeconds,
+
+                            device_id:
+                                latestIoT.device_id,
+
+                            water_temperature_c:
+                                latestIoT.water_temperature_c,
+
+                            ph:
+                                latestIoT.ph,
+
+                            turbidity_voltage:
+                                latestIoT.turbidity_voltage,
+
+                            turbidity_ntu_est:
+                                latestIoT.turbidity_ntu_est,
+
+                            timestamp:
+                                latestIoT.createdAt
+                        };
+
+                        // =================================================
+                        // LIVE IOT pH RISK
+                        // =================================================
+
+                        if (
+
+                            iotFresh &&
+
+                            (
+                                latestIoT.ph < 6.0 ||
+                                latestIoT.ph > 9.0
+                            )
+
+                        ) {
+
+                            iotAlertStatus =
+                                'EMERGENCY';
+
+                        } else if (
+                            iotFresh
+                        ) {
+
+                            iotAlertStatus =
+                                'SAFE';
+                        }
+
+                    } else {
+
+                        iotData = {
+
+                            available:
+                                false,
+
+                            fresh:
+                                false,
+
+                            age_seconds:
+                                null,
+
+                            device_id:
+                                null,
+
+                            water_temperature_c:
+                                null,
+
+                            ph:
+                                null,
+
+                            turbidity_voltage:
+                                null,
+
+                            turbidity_ntu_est:
+                                null,
+
+                            timestamp:
+                                null
+                        };
+                    }
+
+                    // =================================================
+                    // FINAL RISK
+                    // =================================================
+
+                    let alertStatus =
+                        mlAlertStatus;
+
+                    let recommendation =
+                        mlRecommendation;
+
+                    let riskTrigger =
+                        'ML_MODEL';
+
+                    // =================================================
+                    // LIVE IoT EMERGENCY OVERRIDE
+                    // =================================================
+
+                    if (
+
+                        iotFresh &&
+
+                        iotAlertStatus ===
+                            'EMERGENCY'
+
                     ) {
 
                         alertStatus =
                             'EMERGENCY';
 
+                        confidence =
+                            'HIGH';
+
                         recommendation =
-                            'Critical water quality anomaly detected. IoT sensor override activated.';
+                            'Critical water quality anomaly detected by live IoT pH sensor. Immediate inspection recommended.';
+
+                        riskTrigger =
+                            'LIVE_IOT_PH';
+                    }
+
+                    // =================================================
+                    // MANUAL FRONTEND pH OVERRIDE
+                    // =================================================
+
+                    if (
+
+                        pH_Level !== undefined &&
+
+                        (
+                            pH_Level < 6.0 ||
+                            pH_Level > 9.0
+                        )
+
+                    ) {
+
+                        alertStatus =
+                            'EMERGENCY';
 
                         confidence =
                             'HIGH';
 
-                    } else if (
-                        prob > 0.8
-                    ) {
-
-                        alertStatus =
-                            'CRITICAL';
-
                         recommendation =
-                            'High probability of harmful algal bloom detected. Immediate inspection recommended.';
+                            'Critical water quality anomaly detected. pH emergency override activated.';
 
-                    } else if (
-                        prob > 0.4
-                    ) {
-
-                        alertStatus =
-                            'WARNING';
-
-                        recommendation =
-                            'Elevated bloom risk detected. Increased monitoring recommended.';
+                        riskTrigger =
+                            'PH_LEVEL_INPUT';
                     }
 
-                    // -------------------------------------------------
-                    // FRONTEND RESPONSE
-                    // -------------------------------------------------
+                    // =================================================
+                    // RESPONSE PAYLOAD
+                    // =================================================
 
                     const responsePayload = {
 
@@ -564,31 +928,46 @@ app.post(
                             confidence,
 
                         risk_score:
-                            probPercentage,
+                            Number(
+                                probPercentage.toFixed(2)
+                            ),
 
                         bloom_probability:
-                            probPercentage,
+                            Number(
+                                probPercentage.toFixed(2)
+                            ),
 
                         predicted_ndci:
                             Number(
-                                previousNDCI.toFixed(4)
-                            ),
-
-                        previous_ndci:
-                            Number(
-                                previousNDCI.toFixed(5)
-                            ),
-
-                        days_since_previous:
-                            daysSincePrevious,
-
-                        ndci_trend:
-                            Number(
-                                ndciTrend.toFixed(5)
+                                predictedNDCI.toFixed(4)
                             ),
 
                         recommendation:
                             recommendation,
+
+                        risk_evaluation: {
+
+                            ml_status:
+                                mlAlertStatus,
+
+                            iot_status:
+                                iotAlertStatus,
+
+                            final_status:
+                                alertStatus,
+
+                            trigger:
+                                riskTrigger,
+
+                            iot_data_available:
+                                iotAvailable,
+
+                            iot_data_fresh:
+                                iotFresh
+                        },
+
+                        iot:
+                            iotData,
 
                         inputs: {
 
@@ -604,9 +983,9 @@ app.post(
                         }
                     };
 
-                    // -------------------------------------------------
-                    // MONGODB PERSISTENCE
-                    // -------------------------------------------------
+                    // =================================================
+                    // SAVE PREDICTION TO MONGODB
+                    // =================================================
 
                     try {
 
@@ -621,7 +1000,9 @@ app.post(
                         responsePayload.createdAt =
                             newPrediction.createdAt;
 
-                    } catch (dbError) {
+                    } catch (
+                        dbError
+                    ) {
 
                         console.error(
                             'Database save failed, but returning prediction anyway:',
@@ -632,15 +1013,108 @@ app.post(
                             new Date();
                     }
 
-                    // -------------------------------------------------
+                    // =================================================
+                    // LOG FINAL RISK EVALUATION
+                    // =================================================
+
+                    console.log(
+                        '\n========================================'
+                    );
+
+                    console.log(
+                        '🌿 ECO-WATCH RISK EVALUATION'
+                    );
+
+                    console.log(
+                        '========================================'
+                    );
+
+                    console.log(
+                        'ML Status:',
+                        mlAlertStatus
+                    );
+
+                    console.log(
+                        'ML Probability:',
+                        `${probPercentage.toFixed(2)}%`
+                    );
+
+                    console.log(
+                        'Predicted NDCI:',
+                        predictedNDCI.toFixed(4)
+                    );
+
+                    console.log(
+                        'IoT Available:',
+                        iotAvailable
+                    );
+
+                    console.log(
+                        'IoT Fresh:',
+                        iotFresh
+                    );
+
+                    if (
+                        latestIoT
+                    ) {
+
+                        console.log(
+                            'Live IoT Device:',
+                            latestIoT.device_id
+                        );
+
+                        console.log(
+                            'Live IoT pH:',
+                            latestIoT.ph
+                        );
+
+                        console.log(
+                            'Live Water Temperature:',
+                            latestIoT.water_temperature_c
+                        );
+
+                        console.log(
+                            'Live Turbidity Voltage:',
+                            latestIoT.turbidity_voltage
+                        );
+
+                        console.log(
+                            'Live Estimated Turbidity:',
+                            latestIoT.turbidity_ntu_est,
+                            'NTU'
+                        );
+
+                        console.log(
+                            'IoT Age:',
+                            `${iotAgeSeconds} seconds`
+                        );
+                    }
+
+                    console.log(
+                        'Final Status:',
+                        alertStatus
+                    );
+
+                    console.log(
+                        'Risk Trigger:',
+                        riskTrigger
+                    );
+
+                    console.log(
+                        '========================================\n'
+                    );
+
+                    // =================================================
                     // RETURN RESPONSE
-                    // -------------------------------------------------
+                    // =================================================
 
                     return res.json(
                         responsePayload
                     );
 
-                } catch (error) {
+                } catch (
+                    error
+                ) {
 
                     console.error(
                         'Failed to parse Python output:',
@@ -653,6 +1127,7 @@ app.post(
                     );
 
                     return res.status(500).json({
+
                         error:
                             'Server processing error.'
                     });
@@ -673,11 +1148,17 @@ app.post(
         try {
 
             const {
+
                 device_id,
+
                 water_temperature_c,
+
                 ph,
+
                 turbidity_voltage,
+
                 turbidity_ntu_est
+
             } = req.body;
 
             console.log(
@@ -718,9 +1199,9 @@ app.post(
                 'NTU'
             );
 
-            // -------------------------------------------------
+            // =================================================
             // VALIDATION
-            // -------------------------------------------------
+            // =================================================
 
             if (
                 !device_id ||
@@ -728,85 +1209,115 @@ app.post(
             ) {
 
                 return res.status(400).json({
+
                     success: false,
+
                     message:
                         'device_id is required.'
                 });
             }
 
             if (
-                typeof water_temperature_c !== 'number' ||
+
+                typeof water_temperature_c !==
+                    'number' ||
+
                 !Number.isFinite(
                     water_temperature_c
                 )
+
             ) {
 
                 return res.status(400).json({
+
                     success: false,
+
                     message:
                         'water_temperature_c must be numeric.'
                 });
             }
 
-            // DS18B20 disconnected/error value
             if (
                 water_temperature_c === -127
             ) {
 
                 return res.status(400).json({
+
                     success: false,
+
                     message:
                         'Invalid DS18B20 temperature reading.'
                 });
             }
 
             if (
+
                 typeof ph !== 'number' ||
+
                 !Number.isFinite(ph) ||
+
                 ph < 0 ||
+
                 ph > 14
+
             ) {
 
                 return res.status(400).json({
+
                     success: false,
+
                     message:
                         'pH must be a number between 0 and 14.'
                 });
             }
 
             if (
-                typeof turbidity_voltage !== 'number' ||
+
+                typeof turbidity_voltage !==
+                    'number' ||
+
                 !Number.isFinite(
                     turbidity_voltage
                 ) ||
+
                 turbidity_voltage < 0
+
             ) {
 
                 return res.status(400).json({
+
                     success: false,
+
                     message:
                         'turbidity_voltage must be a non-negative number.'
                 });
             }
 
             if (
-                typeof turbidity_ntu_est !== 'number' ||
+
+                typeof turbidity_ntu_est !==
+                    'number' ||
+
                 !Number.isFinite(
                     turbidity_ntu_est
                 ) ||
+
                 turbidity_ntu_est < 0
+
             ) {
 
                 return res.status(400).json({
+
                     success: false,
+
                     message:
                         'turbidity_ntu_est must be a non-negative number.'
                 });
             }
 
-            // -------------------------------------------------
+            // =================================================
             // SAVE TO MONGODB
-            // -------------------------------------------------
+            // =================================================
 
             const telemetry =
                 await IoTTelemetry.create({
@@ -831,13 +1342,14 @@ app.post(
                 telemetry._id
             );
 
-            // -------------------------------------------------
+            // =================================================
             // RESPONSE
-            // -------------------------------------------------
+            // =================================================
 
             return res.status(201).json({
 
-                success: true,
+                success:
+                    true,
 
                 message:
                     'IoT telemetry received and stored successfully.',
@@ -846,7 +1358,9 @@ app.post(
                     telemetry
             });
 
-        } catch (error) {
+        } catch (
+            error
+        ) {
 
             console.error(
                 '❌ IoT telemetry error:',
@@ -855,7 +1369,8 @@ app.post(
 
             return res.status(500).json({
 
-                success: false,
+                success:
+                    false,
 
                 message:
                     'Failed to store IoT telemetry.',
@@ -889,7 +1404,8 @@ app.get(
 
             return res.json({
 
-                success: true,
+                success:
+                    true,
 
                 count:
                     telemetry.length,
@@ -898,7 +1414,9 @@ app.get(
                     telemetry
             });
 
-        } catch (error) {
+        } catch (
+            error
+        ) {
 
             console.error(
                 'Failed to fetch IoT telemetry:',
@@ -907,11 +1425,11 @@ app.get(
 
             return res.status(500).json({
 
-                success: false,
+                success:
+                    false,
 
                 message:
                     'Failed to retrieve IoT telemetry.'
-
             });
         }
     }
@@ -934,11 +1452,14 @@ app.get(
                         createdAt: -1
                     });
 
-            if (!latest) {
+            if (
+                !latest
+            ) {
 
                 return res.status(404).json({
 
-                    success: false,
+                    success:
+                        false,
 
                     message:
                         'No IoT telemetry available yet.'
@@ -947,13 +1468,16 @@ app.get(
 
             return res.json({
 
-                success: true,
+                success:
+                    true,
 
                 data:
                     latest
             });
 
-        } catch (error) {
+        } catch (
+            error
+        ) {
 
             console.error(
                 'Failed to fetch latest IoT telemetry:',
@@ -962,7 +1486,8 @@ app.get(
 
             return res.status(500).json({
 
-                success: false,
+                success:
+                    false,
 
                 message:
                     'Failed to retrieve latest IoT telemetry.'
@@ -995,48 +1520,67 @@ app.get(
             `[Satellite Sync] Initiating GEE fetch for coordinates: Lat ${lat}, Lon ${lon}`
         );
 
-        // -------------------------------------------------
+        // =================================================
         // PYTHON EXECUTABLE
-        // -------------------------------------------------
+        // =================================================
 
         const pythonExecutable =
             path.join(
+
                 __dirname,
+
                 '..',
+
                 'env',
+
                 'Scripts',
+
                 'python.exe'
             );
 
-        // -------------------------------------------------
+        // =================================================
         // GEE SCRIPT
-        // -------------------------------------------------
+        // =================================================
 
         const scriptPath =
             path.join(
+
                 __dirname,
+
                 '..',
+
                 'ml-engine',
-                'scripts',
-                'extraction',
+
                 'gee_sync.py'
             );
 
+        console.log(
+            `[Satellite Sync] Python script: ${scriptPath}`
+        );
+
+        // =================================================
+        // START PYTHON
+        // =================================================
+
         const pythonProcess =
             spawn(
+
                 pythonExecutable,
+
                 [
                     scriptPath,
+
                     lat,
+
                     lon
                 ]
             );
 
         let dataString = '';
 
-        // -------------------------------------------------
+        // =================================================
         // PYTHON STDOUT
-        // -------------------------------------------------
+        // =================================================
 
         pythonProcess.stdout.on(
             'data',
@@ -1047,9 +1591,9 @@ app.get(
             }
         );
 
-        // -------------------------------------------------
+        // =================================================
         // PYTHON STDERR
-        // -------------------------------------------------
+        // =================================================
 
         pythonProcess.stderr.on(
             'data',
@@ -1061,9 +1605,9 @@ app.get(
             }
         );
 
-        // -------------------------------------------------
+        // =================================================
         // PYTHON SPAWN ERROR
-        // -------------------------------------------------
+        // =================================================
 
         pythonProcess.on(
             'error',
@@ -1074,9 +1618,12 @@ app.get(
                     error
                 );
 
-                if (!res.headersSent) {
+                if (
+                    !res.headersSent
+                ) {
 
                     return res.status(500).json({
+
                         error:
                             'Failed to start Python bridge.'
                     });
@@ -1084,9 +1631,9 @@ app.get(
             }
         );
 
-        // -------------------------------------------------
+        // =================================================
         // PYTHON COMPLETE
-        // -------------------------------------------------
+        // =================================================
 
         pythonProcess.on(
             'close',
@@ -1096,40 +1643,62 @@ app.get(
                     `[Satellite Sync] Python process exited with code ${code}`
                 );
 
-                if (code !== 0) {
+                if (
+                    code !== 0
+                ) {
 
                     console.error(
                         `[Satellite Sync] Python Script Crashed! Raw Output: ${dataString}`
                     );
 
-                    if (!res.headersSent) {
+                    if (
+                        !res.headersSent
+                    ) {
 
                         return res.status(500).json({
+
                             error:
-                                'Failed to fetch live satellite data.'
+                                `Python process exited with error code ${code}.`
                         });
                     }
 
                     return;
                 }
 
+                // =================================================
+                // PARSE SATELLITE JSON
+                // =================================================
+
                 try {
+
+                    const cleanOutput =
+                        dataString.trim();
+
+                    console.log(
+                        '[Satellite Sync] Python output:',
+                        cleanOutput
+                    );
 
                     const result =
                         JSON.parse(
-                            dataString.trim()
+                            cleanOutput
                         );
 
-                    if (result.error) {
+                    if (
+                        result.error
+                    ) {
 
                         console.error(
                             '[Satellite Sync] Python returned an error JSON:',
                             result.error
                         );
 
-                        if (!res.headersSent) {
+                        if (
+                            !res.headersSent
+                        ) {
 
                             return res.status(500).json({
+
                                 error:
                                     result.error
                             });
@@ -1146,16 +1715,26 @@ app.get(
                         result
                     );
 
-                } catch (error) {
+                } catch (
+                    error
+                ) {
 
                     console.error(
-                        '[Satellite Sync] JSON Parsing Error. Raw Data received:',
+                        '[Satellite Sync] JSON Parsing Error:',
+                        error
+                    );
+
+                    console.error(
+                        '[Satellite Sync] Raw Data received:',
                         dataString
                     );
 
-                    if (!res.headersSent) {
+                    if (
+                        !res.headersSent
+                    ) {
 
                         return res.status(500).json({
+
                             error:
                                 'Server processing error during satellite sync.'
                         });
@@ -1163,6 +1742,33 @@ app.get(
                 }
             }
         );
+    }
+);
+
+// =========================================================
+// 404 HANDLER
+// =========================================================
+//
+// This must remain AFTER all API routes.
+// =========================================================
+
+app.use(
+    (req, res) => {
+
+        res.status(404).json({
+
+            success:
+                false,
+
+            error:
+                'Route not found.',
+
+            method:
+                req.method,
+
+            path:
+                req.originalUrl
+        });
     }
 );
 
@@ -1187,7 +1793,8 @@ app.use(
 
         return res.status(500).json({
 
-            success: false,
+            success:
+                false,
 
             error:
                 'Internal server error.'
@@ -1228,11 +1835,19 @@ app.listen(
         );
 
         console.log(
+            `✅ Citizen Science: http://localhost:${PORT}/api/citizen-reports`
+        );
+
+        console.log(
             `✅ IoT Latest: http://localhost:${PORT}/api/iot/telemetry/latest`
         );
 
         console.log(
             `✅ IoT History: http://localhost:${PORT}/api/iot/telemetry`
+        );
+
+        console.log(
+            `✅ Satellite: http://localhost:${PORT}/api/satellite`
         );
 
         console.log(
